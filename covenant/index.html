@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Covenant signer</title>
+<style>
+:root{--bg:#f4f5f2;--fg:#15201c;--mut:#5b6862;--line:#cfd6d1;--acc:#0f3d2e}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1512;--fg:#e4ece7;--mut:#93a39a;--line:#2c3a33;--acc:#8fd9b3;color-scheme:dark}}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif;margin:0;padding:24px max(16px,env(safe-area-inset-left))}
+main{max-width:680px;margin:0 auto;display:grid;gap:14px}
+h1{font-size:22px;margin:0}h2{font-size:15px;margin:12px 0 0;text-transform:uppercase;letter-spacing:.08em}
+p{margin:0;color:var(--mut)}
+textarea{width:100%;box-sizing:border-box;min-height:90px;background:transparent;color:var(--fg);border:1px solid var(--line);font:12px ui-monospace,Menlo,monospace;padding:8px}
+button{background:var(--acc);color:var(--bg);border:0;padding:10px 16px;font:600 14px system-ui;cursor:pointer}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);padding:8px;font:12px ui-monospace,Menlo,monospace;margin:0}
+</style></head><body><main>
+<h1>Covenant signer</h1>
+<p>Signs text with a passkey held on your device. The page holds no secrets and sends nothing anywhere: the passkey never leaves your phone, and the signature appears below for you to copy. Read what you sign: the signature covers exactly the text in the box.</p>
+<h2>1. Create the passkey (once)</h2>
+<button id="reg">Create passkey</button><pre id="regout"></pre>
+<h2>2. Sign</h2>
+<textarea id="msg" spellcheck="false" placeholder="Paste the batch text to sign"></textarea>
+<button id="sig">Sign with passkey</button><pre id="sigout"></pre>
+<script>
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const $=i=>document.getElementById(i);
+async function challenge(t){return new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('covenant-v1\n'+t)))}
+$('reg').onclick=async()=>{try{
+ const c=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:'Covenant signer'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:'operator',displayName:'operator'},pubKeyCredParams:[{type:'public-key',alg:-7}],authenticatorSelection:{residentKey:'required',userVerification:'required'},timeout:120000}});
+ const pk=c.response.getPublicKey?b64(c.response.getPublicKey()):'(this browser cannot export the key)';
+ const o=JSON.stringify({credential_id:c.id,public_key_spki_b64url:pk,alg:'ES256',origin:location.origin},null,1);
+ $('regout').textContent=o;try{localStorage.setItem('covenant-cred',c.id)}catch(e){}
+}catch(e){$('regout').textContent=e.name+': '+e.message}};
+$('sig').onclick=async()=>{try{
+ const t=$('msg').value;if(!t){$('sigout').textContent='Nothing to sign.';return}
+ const ch=await challenge(t);const opts={challenge:ch,userVerification:'required',timeout:120000};
+ try{const id=localStorage.getItem('covenant-cred');if(id)opts.allowCredentials=[{type:'public-key',id:unb(id)}]}catch(e){}
+ const a=await navigator.credentials.get({publicKey:opts});const r=a.response;
+ $('sigout').textContent=JSON.stringify({v:1,credential_id:a.id,authenticator_data:b64(r.authenticatorData),client_data_json:b64(r.clientDataJSON),signature:b64(r.signature)},null,1);
+}catch(e){$('sigout').textContent=e.name+': '+e.message}};
+</script></main></body></html>
